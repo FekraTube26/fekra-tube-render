@@ -1,0 +1,36 @@
+name: render-video
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job manifest (JSON) sent by n8n"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg, Arabic font and text libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-hosny-amiri libraqm0 libfribidi0 fontconfig
+          pip install pillow
+
+      - name: Render video
+        env:
+          JOB: ${{ inputs.job }}
+        run: python render.py
+
+      - name: Publish as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          JOB_ID=$(cat out/job_id.txt)
+          gh release create "job-$JOB_ID" out/video.mp4 --title "job-$JOB_ID" --notes-file out/chapters.txt
