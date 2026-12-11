@@ -12,7 +12,7 @@ W, H = (720, 1280) if VERTICAL else (1280, 720)
 FPS = 25
 GAP_REC = 0.5      # pause between recitation and narration
 GAP_END = 0.7      # pause at the end of each scene
-MAX_CLIP = 9.0     # seconds per background clip
+MAX_CLIP = 6.0     # seconds per background clip
 WORK, OUT = "work", "out"
 os.makedirs(WORK, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
@@ -90,10 +90,12 @@ def make_png(path, paragraphs, size, cy_frac):
     lh = int(size * 1.6)
     total = lh * len(lines)
     top = int(H * cy_frac) - total // 2
-    pad = int(size * 0.7)
+    pad = int(size * 0.55)
+    widest = max([d.textlength(ln, font=font, direction="rtl", language="ar") for ln in lines if ln] or [0])
+    half = int(widest / 2) + pad * 2
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(layer).rounded_rectangle(
-        [int(W * 0.06), top - pad, int(W * 0.94), top + total + pad], radius=28, fill=(0, 0, 0, 150)
+        [W // 2 - half, top - pad, W // 2 + half, top + total + pad], radius=24, fill=(0, 0, 0, 105)
     )
     img = Image.alpha_composite(img, layer)
     d = ImageDraw.Draw(img)
@@ -108,7 +110,7 @@ def make_png(path, paragraphs, size, cy_frac):
 
 
 def ayah_size(n):
-    base = 36 if VERTICAL else 56
+    base = 40 if VERTICAL else 64
     if n > 70:
         return int(base * 0.75)
     if n > 40:
@@ -156,18 +158,27 @@ for sc in tl:
     if not files:
         sys.exit(f"No background clip could be downloaded for scene {sc['s']['id']}.")
     need = sc["end"] - sc["start"]
+    fdur = [dur(f) for f in files]
     cur, k = 0.0, 0
     while cur < need - 0.05:
-        L = min(MAX_CLIP, need - cur)
-        if need - cur - L < 1.5:
-            L = need - cur
-        src = files[k % len(files)]
-        seek = (k // len(files)) * 3.0   # on reuse start from a different point
+        idx = k % len(files)
+        rounds = k // len(files)
+        avail = fdur[idx]
+        seek = min(rounds * 4.0, max(0.0, avail - 2.0))   # on reuse start from a different point
+        L = min(MAX_CLIP, avail - seek, need - cur)
+        if need - cur - L < 1.0:
+            L = min(need - cur, avail - seek)
+        if L < 0.5:
+            k += 1
+            if k > 400:
+                sys.exit("could not build the background timeline")
+            continue
+        src = files[idx]
         p = f"{WORK}/seg{pc:03d}.mp4"
         fade = min(0.5, L / 4)
         vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=yuv420p,"
               f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={L - fade:.2f}:d={fade:.2f}")
-        sh(["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-ss", f"{seek}", "-i", src,
+        sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{seek:.2f}", "-i", src,
             "-t", f"{L:.3f}", "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", p])
         pieces.append(p)
         pc += 1
