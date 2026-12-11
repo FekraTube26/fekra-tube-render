@@ -119,28 +119,54 @@ def ayah_size(n):
 
 
 # ---------------- timeline ----------------
+def norm_audio(src, dst):
+    """Decode to 44.1k stereo wav so durations are exact and mixing is trivial."""
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-vn", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", dst])
+    if dur(dst) < 0.3:
+        sys.exit(f"Audio file is empty or invalid: {src}")
+    return dst
+
+
+def silence(sec, dst):
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+        "-t", f"{sec:.3f}", "-c:a", "pcm_s16le", dst])
+    return dst
+
+
 scenes = job["scenes"]
 t = 0.0
-tl = []           # per scene dict
+tl = []
+audio_parts = []          # strictly in playback order
+gap_rec = silence(GAP_REC, f"{WORK}/gap_rec.wav")
+gap_end = silence(GAP_END, f"{WORK}/gap_end.wav")
 for i, s in enumerate(scenes):
-    sid = s["id"]
-    narr = dl(s["narr_url"], f"{WORK}/{i:02d}_narr.wav")
+    narr_raw = dl(s["narr_url"], f"{WORK}/{i:02d}_narr_raw")
+    narr = norm_audio(narr_raw, f"{WORK}/{i:02d}_narr.wav")
     nd = dur(narr)
-    rec = None
     rd = 0.0
     start = t
     rec_start = None
     if s.get("type") == "ayah":
-        rec = dl(s["rec_url"], f"{WORK}/{i:02d}_rec.mp3")
+        rec_raw = dl(s["rec_url"], f"{WORK}/{i:02d}_rec_raw")
+        rec = norm_audio(rec_raw, f"{WORK}/{i:02d}_rec.wav")
         rd = dur(rec)
         rec_start = t
+        audio_parts += [rec, gap_rec]
         t += rd + GAP_REC
     narr_start = t
+    audio_parts += [narr, gap_end]
     t += nd + GAP_END
-    tl.append(dict(s=s, i=i, start=start, end=t, rec=rec, rec_start=rec_start, rec_dur=rd,
-                   narr=narr, narr_start=narr_start, narr_dur=nd))
+    print(f"scene {s['id']}: start={start:.2f} rec={rd:.2f} narr={nd:.2f} end={t:.2f}", flush=True)
+    tl.append(dict(s=s, i=i, start=start, end=t, rec_start=rec_start, rec_dur=rd,
+                   narr_start=narr_start, narr_dur=nd))
 TOTAL = round(t, 2)
 print(f"Total duration: {TOTAL}s ({TOTAL / 60:.2f} min)", flush=True)
+with open(f"{WORK}/audio_list.txt", "w") as f:
+    for p in audio_parts:
+        f.write(f"file '{os.path.abspath(p)}'\n")
+sh(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", f"{WORK}/audio_list.txt",
+    "-c:a", "pcm_s16le", f"{WORK}/audio_all.wav"])
+print(f"Audio file duration: {dur(WORK + '/audio_all.wav'):.2f}s", flush=True)
 
 # ---------------- background ----------------
 pieces = []
@@ -216,32 +242,19 @@ for sc in tl:
 inputs = ["-i", f"{WORK}/bg.mp4"]
 for p, _, _ in overlays:
     inputs += ["-i", p]
-audio = []
-for sc in tl:
-    if sc["rec"]:
-        audio.append((sc["rec"], sc["rec_start"]))
-    audio.append((sc["narr"], sc["narr_start"]))
-for a, _ in audio:
-    inputs += ["-i", a]
-
+inputs += ["-i", f"{WORK}/audio_all.wav"]
 fc = []
 prev = "0:v"
 for k, (_, a, b) in enumerate(overlays):
     nxt = f"v{k}"
     fc.append(f"[{prev}][{k + 1}:v]overlay=0:0:enable='between(t,{a:.2f},{b:.2f})'[{nxt}]")
     prev = nxt
-base = 1 + len(overlays)
-labels = []
-for k, (_, st) in enumerate(audio):
-    ms = int(st * 1000)
-    fc.append(f"[{base + k}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay={ms}|{ms}[a{k}]")
-    labels.append(f"[a{k}]")
-fc.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=longest[aout]")
-
+aidx = 1 + len(overlays)
 sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc),
-    "-map", f"[{prev}]", "-map", "[aout]", "-t", f"{TOTAL:.2f}",
+    "-map", f"[{prev}]", "-map", f"{aidx}:a", "-t", f"{TOTAL + 0.5:.2f}",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-r", str(FPS),
     "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", f"{OUT}/video.mp4"])
+print("Final video duration:", dur(f"{OUT}/video.mp4"), flush=True)
 
 # ---------------- chapters ----------------
 rows = []
