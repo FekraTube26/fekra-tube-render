@@ -90,20 +90,23 @@ def make_png(path, paragraphs, size, cy_frac):
     lh = int(size * 1.6)
     total = lh * len(lines)
     top = int(H * cy_frac) - total // 2
-    pad = int(size * 0.55)
-    widest = max([d.textlength(ln, font=font, direction="rtl", language="ar") for ln in lines if ln] or [0])
-    half = int(widest / 2) + pad * 2
-    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(layer).rounded_rectangle(
-        [W // 2 - half, top - pad, W // 2 + half, top + total + pad], radius=24, fill=(0, 0, 0, 105)
-    )
-    img = Image.alpha_composite(img, layer)
+    from PIL import ImageFilter
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    y = top
+    for ln in lines:
+        if ln:
+            sd.text((W // 2 + 2, y + lh // 2 + 3), ln, font=font, fill=(0, 0, 0, 230), anchor="mm",
+                    direction="rtl", language="ar", stroke_width=3, stroke_fill=(0, 0, 0, 230))
+        y += lh
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(3, size // 9)))
+    img = Image.alpha_composite(img, shadow)
     d = ImageDraw.Draw(img)
     y = top
     for ln in lines:
         if ln:
             d.text((W // 2, y + lh // 2), ln, font=font, fill=(255, 255, 255, 255), anchor="mm",
-                   direction="rtl", language="ar", stroke_width=1, stroke_fill=(0, 0, 0, 255))
+                   direction="rtl", language="ar", stroke_width=2, stroke_fill=(0, 0, 0, 255))
         y += lh
     img.save(path)
     return path
@@ -194,7 +197,10 @@ for sc in tl:
         L = min(MAX_CLIP, avail - seek, need - cur)
         if need - cur - L < 1.0:
             L = min(need - cur, avail - seek)
-        if L < 0.5:
+        if L < 0.5 and need - cur <= 0.6:
+            seek = 0.0                      # tiny remainder: take it from the start of the clip
+            L = min(need - cur, avail)
+        elif L < 0.5:
             k += 1
             if k > 400:
                 sys.exit("could not build the background timeline")
@@ -224,12 +230,10 @@ for sc in tl:
     s = sc["s"]
     if s.get("type") == "ayah":
         n = str(s["ayah_number"]).translate(AR_DIGITS)
-        paras = [s["ayah_text"], "﴿" + n + "﴾"]
+        paras = [s["ayah_text"] + "  ﴿" + n + "﴾"]
         sz = ayah_size(len(s["ayah_text"]))
         big = make_png(f"{WORK}/ay{sc['i']:02d}_a.png", paras, sz, 0.5)
-        small = make_png(f"{WORK}/ay{sc['i']:02d}_b.png", paras, int(sz * 0.62), 0.2)
         overlays.append((big, sc["rec_start"], sc["rec_start"] + sc["rec_dur"] + GAP_REC))
-        overlays.append((small, sc["narr_start"], sc["end"]))
     elif s.get("type") == "intro" and title:
         p = make_png(f"{WORK}/title.png", [title], int(ayah_size(len(title)) * 0.8), 0.5)
         overlays.append((p, sc["narr_start"], sc["narr_start"] + min(5.0, sc["narr_dur"])))
@@ -255,6 +259,11 @@ sh(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(f
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-r", str(FPS),
     "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", f"{OUT}/video.mp4"])
 print("Final video duration:", dur(f"{OUT}/video.mp4"), flush=True)
+vd = subprocess.run(["ffmpeg", "-hide_banner", "-i", f"{OUT}/video.mp4", "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                    capture_output=True, text=True).stderr
+print("\n".join(l for l in vd.splitlines() if "volume" in l), flush=True)
+if "mean_volume" not in vd or "mean_volume: -inf" in vd:
+    sys.exit("The final video has no audible sound.")
 
 # ---------------- chapters ----------------
 rows = []
