@@ -112,6 +112,53 @@ def make_png(path, paragraphs, size, cy_frac):
     return path
 
 
+def make_watermark(path):
+    """Small channel mark in the top-left corner. Uses logo.png from the repo if present."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    m = int(H * 0.04)
+    if os.path.exists("logo.png"):
+        lg = Image.open("logo.png").convert("RGBA")
+        h = int(H * 0.09)
+        lg = lg.resize((int(lg.width * h / lg.height), h))
+        a = lg.getchannel("A").point(lambda v: int(v * 0.8))
+        lg.putalpha(a)
+        img.alpha_composite(lg, (m, m))
+    else:
+        from PIL import ImageFilter
+        size = int(H * 0.05)
+        font = ImageFont.truetype(FONT, size, layout_engine=ImageFont.Layout.RAQM)
+        sh_ = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh_).text((m + 2, m + 3), "فكرة تيوب", font=font, fill=(0, 0, 0, 200), anchor="la", direction="rtl", language="ar")
+        img = Image.alpha_composite(img, sh_.filter(ImageFilter.GaussianBlur(3)))
+        ImageDraw.Draw(img).text((m, m), "فكرة تيوب", font=font, fill=(255, 255, 255, 190), anchor="la", direction="rtl", language="ar")
+    img.save(path)
+    return path
+
+
+def make_subscribe(path):
+    """End card: red Subscribe button + bell, bottom centre."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    size = int(H * 0.055)
+    font = ImageFont.truetype(FONT, size, layout_engine=ImageFont.Layout.RAQM)
+    bw, bh = int(W * (0.34 if not VERTICAL else 0.5)), int(H * 0.095)
+    cx, cy = W // 2, int(H * 0.84)
+    gap = int(bh * 0.35)
+    total_w = bw + gap + bh
+    x0 = cx - total_w // 2
+    d.rounded_rectangle((x0, cy - bh // 2, x0 + bw, cy + bh // 2), radius=bh // 2, fill=(204, 0, 0, 255))
+    d.text((x0 + bw // 2, cy), "اشترك", font=font, fill=(255, 255, 255, 255), anchor="mm", direction="rtl", language="ar")
+    bx = x0 + bw + gap + bh // 2
+    d.ellipse((bx - bh // 2, cy - bh // 2, bx + bh // 2, cy + bh // 2), fill=(255, 255, 255, 255))
+    r = int(bh * 0.24)
+    d.pieslice((bx - r, cy - r - int(r * 0.5), bx + r, cy + r - int(r * 0.5)), 180, 360, fill=(40, 40, 40, 255))
+    d.rectangle((bx - r, cy - int(r * 0.5), bx + r, cy + int(r * 0.45)), fill=(40, 40, 40, 255))
+    d.rectangle((bx - int(r * 1.35), cy + int(r * 0.45), bx + int(r * 1.35), cy + int(r * 0.7)), fill=(40, 40, 40, 255))
+    d.ellipse((bx - int(r * 0.3), cy + int(r * 0.7), bx + int(r * 0.3), cy + int(r * 1.15)), fill=(40, 40, 40, 255))
+    img.save(path)
+    return path
+
+
 def ayah_size(n):
     base = 40 if VERTICAL else 64
     if n > 70:
@@ -241,6 +288,9 @@ for sc in tl:
         p = make_png(f"{WORK}/outro.png", tagline.split("\n"), int(ayah_size(60) * 0.8), 0.5)
         ln = min(8.0, sc["narr_dur"])
         overlays.append((p, sc["narr_start"] + sc["narr_dur"] - ln, TOTAL))
+
+overlays.append((make_watermark(f"{WORK}/watermark.png"), 0.0, TOTAL))
+overlays.append((make_subscribe(f"{WORK}/subscribe.png"), max(0.0, TOTAL - 7.0), TOTAL))
 
 # ---------------- final mix ----------------
 inputs = ["-i", f"{WORK}/bg.mp4"]
