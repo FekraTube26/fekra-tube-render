@@ -112,25 +112,32 @@ def make_png(path, paragraphs, size, cy_frac):
     return path
 
 
-def make_watermark(path):
-    """Small channel mark in the top-left corner. Uses logo.png from the repo if present."""
+def make_watermark(path, corner=0):
+    """Channel mark in one corner (0=top-left, 1=top-right, 2=bottom-right, 3=bottom-left).
+    Uses logo.png from the repo root if present, otherwise the channel name as text."""
+    from PIL import ImageFilter
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     m = int(H * 0.04)
+    right = corner in (1, 2)
+    bottom = corner in (2, 3)
     if os.path.exists("logo.png"):
         lg = Image.open("logo.png").convert("RGBA")
-        h = int(H * 0.09)
-        lg = lg.resize((int(lg.width * h / lg.height), h))
-        a = lg.getchannel("A").point(lambda v: int(v * 0.8))
-        lg.putalpha(a)
-        img.alpha_composite(lg, (m, m))
+        h = int(H * 0.11)
+        lg = lg.resize((max(1, int(lg.width * h / lg.height)), h))
+        lg.putalpha(lg.getchannel("A").point(lambda v: int(v * 0.85)))
+        x = W - m - lg.width if right else m
+        y = H - m - lg.height if bottom else m
+        img.alpha_composite(lg, (x, y))
     else:
-        from PIL import ImageFilter
         size = int(H * 0.05)
         font = ImageFont.truetype(FONT, size, layout_engine=ImageFont.Layout.RAQM)
+        x = W - m if right else m
+        y = H - m if bottom else m
+        anchor = ("r" if right else "l") + ("d" if bottom else "a")
         sh_ = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sh_).text((m + 2, m + 3), "فكرة تيوب", font=font, fill=(0, 0, 0, 200), anchor="la", direction="rtl", language="ar")
+        ImageDraw.Draw(sh_).text((x + 2, y + 3), "فكرة تيوب", font=font, fill=(0, 0, 0, 200), anchor=anchor, direction="rtl", language="ar")
         img = Image.alpha_composite(img, sh_.filter(ImageFilter.GaussianBlur(3)))
-        ImageDraw.Draw(img).text((m, m), "فكرة تيوب", font=font, fill=(255, 255, 255, 190), anchor="la", direction="rtl", language="ar")
+        ImageDraw.Draw(img).text((x, y), "فكرة تيوب", font=font, fill=(255, 255, 255, 190), anchor=anchor, direction="rtl", language="ar")
     img.save(path)
     return path
 
@@ -289,7 +296,12 @@ for sc in tl:
         ln = min(8.0, sc["narr_dur"])
         overlays.append((p, sc["narr_start"] + sc["narr_dur"] - ln, TOTAL))
 
-overlays.append((make_watermark(f"{WORK}/watermark.png"), 0.0, TOTAL))
+# the channel mark moves to a new corner every 25 seconds and stays until the end
+_t, _c = 0.0, 0
+while _t < TOTAL:
+    overlays.append((make_watermark(f"{WORK}/watermark{_c}.png", _c % 4), _t, min(TOTAL, _t + 25.0)))
+    _t += 25.0
+    _c += 1
 overlays.append((make_subscribe(f"{WORK}/subscribe.png"), max(0.0, TOTAL - 7.0), TOTAL))
 
 # ---------------- final mix ----------------
