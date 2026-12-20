@@ -12,7 +12,7 @@ W, H = (720, 1280) if VERTICAL else (1280, 720)
 FPS = 25
 GAP_REC = 0.5      # pause between recitation and narration
 GAP_END = 0.7      # pause at the end of each scene
-MAX_CLIP = 6.0     # seconds per background clip
+MAX_CLIP = 12.0     # seconds per background clip
 WORK, OUT = "work", "out"
 os.makedirs(WORK, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
@@ -262,7 +262,7 @@ for sc in tl:
         src = files[idx]
         p = f"{WORK}/seg{pc:03d}.mp4"
         fade = min(0.5, L / 4)
-        vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=yuv420p,"
+        vf = (f"split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=25:5[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS},format=yuv420p,"
               f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={L - fade:.2f}:d={fade:.2f}")
         sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{seek:.2f}", "-i", src,
             "-t", f"{L:.3f}", "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", p])
