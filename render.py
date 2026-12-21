@@ -12,7 +12,7 @@ W, H = (720, 1280) if VERTICAL else (1280, 720)
 FPS = 25
 GAP_REC = 0.5      # pause between recitation and narration
 GAP_END = 0.7      # pause at the end of each scene
-MAX_CLIP = 10.0     # seconds per background clip
+MAX_CLIP = 10.0    # seconds per background clip
 WORK, OUT = "work", "out"
 os.makedirs(WORK, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
@@ -44,6 +44,27 @@ def dur(path):
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path]
     ).decode().strip()
     return float(out)
+
+
+def clip_aspect(path):
+    """Display aspect (width/height) of a video, taking rotation metadata into account."""
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height:stream_side_data=rotation:stream_tags=rotate", "-of", "json", path]).decode()
+        st = json.loads(out)["streams"][0]
+        w, h = int(st["width"]), int(st["height"])
+        rot = 0
+        for sd in st.get("side_data_list", []) or []:
+            if "rotation" in sd:
+                rot = int(float(sd["rotation"]))
+        rot = int(float((st.get("tags") or {}).get("rotate", rot)))
+        if abs(rot) % 180 == 90:
+            w, h = h, w
+        return w / h if h else None
+    except Exception as e:  # noqa
+        print("could not probe clip:", e)
+        return None
 
 
 # ---------------- fonts / text images ----------------
@@ -240,6 +261,15 @@ for sc in tl:
             print("skip clip:", e)
     if not files:
         sys.exit(f"No background clip could be downloaded for scene {sc['s']['id']}.")
+    # keep only clips whose shape fits the screen (a tall clip shows as a thin strip in the middle)
+    target = W / H
+    fit = [f for f in files if (clip_aspect(f) or target) / target >= 0.75]
+    for f in files:
+        if f not in fit:
+            print(f"skip clip (wrong shape for the screen): {f}", flush=True)
+    fill_mode = not fit            # nothing fits: use the clips but zoom them to fill the whole screen
+    if fit:
+        files = fit
     need = sc["end"] - sc["start"]
     fdur = [dur(f) for f in files]
     cur, k = 0.0, 0
@@ -262,8 +292,14 @@ for sc in tl:
         src = files[idx]
         p = f"{WORK}/seg{pc:03d}.mp4"
         fade = min(0.5, L / 4)
-        vf = (f"split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=25:5[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS},format=yuv420p,"
-              f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={L - fade:.2f}:d={fade:.2f}")
+        if fill_mode:
+            vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=yuv420p,"
+                  f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={L - fade:.2f}:d={fade:.2f}")
+        else:
+            vf = (f"split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=25:5[bg];"
+                  f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
+                  f"[bg][fg]overlay=(W-w)/2:(H-h)/2,fps={FPS},format=yuv420p,"
+                  f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={L - fade:.2f}:d={fade:.2f}")
         sh(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{seek:.2f}", "-i", src,
             "-t", f"{L:.3f}", "-an", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", p])
         pieces.append(p)
