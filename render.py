@@ -148,6 +148,11 @@ def make_watermark(path, corner=0):
         lg.putalpha(lg.getchannel("A").point(lambda v: int(v * 0.85)))
         x = W - m - lg.width if right else m
         y = H - m - lg.height if bottom else m
+        blk = Image.new('RGBA', lg.size, (0, 0, 0, 255))
+        blk.putalpha(lg.getchannel('A').point(lambda v: int(v * 0.7)))
+        shd = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        shd.alpha_composite(blk, (x + 3, y + 4))
+        img = Image.alpha_composite(img, shd.filter(ImageFilter.GaussianBlur(5)))
         img.alpha_composite(lg, (x, y))
     else:
         size = int(H * 0.05)
@@ -268,8 +273,14 @@ for sc in tl:
         if f not in fit:
             print(f"skip clip (wrong shape for the screen): {f}", flush=True)
     fill_mode = not fit            # nothing fits: use the clips but zoom them to fill the whole screen
+    need_total = sc['end'] - sc['start']
     if fit:
-        files = fit
+        if len(fit) * MAX_CLIP >= need_total - 0.5:
+            files = fit
+        else:
+            # not enough clips of the right shape: add the others (shown whole over a blurred background) instead of repeating
+            files = fit + [f for f in files if f not in fit]
+            fill_mode = False
     need = sc["end"] - sc["start"]
     fdur = [dur(f) for f in files]
     cur, k = 0.0, 0
@@ -324,6 +335,8 @@ for sc in tl:
         sz = ayah_size(len(s["ayah_text"]))
         big = make_png(f"{WORK}/ay{sc['i']:02d}_a.png", paras, sz, 0.5)
         overlays.append((big, sc["rec_start"], sc["rec_start"] + sc["rec_dur"] + GAP_REC))
+        tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', ['وقفة للتأمل'], int(ayah_size(30) * 0.7), 0.13)
+        overlays.append((tp, sc['narr_start'], sc['narr_start'] + sc['narr_dur']))
     elif s.get("type") == "intro" and title:
         p = make_png(f"{WORK}/title.png", [title], int(ayah_size(len(title)) * 0.8), 0.5)
         overlays.append((p, sc["narr_start"], sc["narr_start"] + min(5.0, sc["narr_dur"])))
@@ -333,11 +346,7 @@ for sc in tl:
         overlays.append((p, sc["narr_start"] + sc["narr_dur"] - ln, TOTAL))
 
 # the channel mark moves to a new corner every 25 seconds and stays until the end
-_t, _c = 0.0, 0
-while _t < TOTAL:
-    overlays.append((make_watermark(f"{WORK}/watermark{_c}.png", _c % 4), _t, min(TOTAL, _t + 25.0)))
-    _t += 25.0
-    _c += 1
+overlays.append((make_watermark(WORK + '/watermark0.png', 1), 0.0, TOTAL))
 overlays.append((make_subscribe(f"{WORK}/subscribe.png"), max(0.0, TOTAL - 7.0), TOTAL))
 
 # ---------------- final mix ----------------
