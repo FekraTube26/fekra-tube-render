@@ -2,7 +2,7 @@
 """Fekra Tube renderer: runs inside GitHub Actions (ffmpeg + Pillow).
 Input: env JOB = JSON manifest from n8n. Output: out/video.mp4, out/chapters.txt, out/job_id.txt
 """
-import json, os, shutil, subprocess, sys, time, urllib.request
+import json, os, shutil, subprocess, sys, time, urllib.request, re, unicodedata
 
 from PIL import Image, ImageDraw, ImageFont, features
 
@@ -278,9 +278,7 @@ for sc in tl:
         if len(fit) * MAX_CLIP >= need_total - 0.5:
             files = fit
         else:
-            # not enough clips of the right shape: add the others (shown whole over a blurred background) instead of repeating
-            files = fit + [f for f in files if f not in fit]
-            fill_mode = False
+            files = fit
     need = sc["end"] - sc["start"]
     fdur = [dur(f) for f in files]
     cur, k = 0.0, 0
@@ -335,8 +333,12 @@ for sc in tl:
         sz = ayah_size(len(s["ayah_text"]))
         big = make_png(f"{WORK}/ay{sc['i']:02d}_a.png", paras, sz, 0.5)
         overlays.append((big, sc["rec_start"], sc["rec_start"] + sc["rec_dur"] + GAP_REC))
-        tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', ['وقفة للتأمل'], int(ayah_size(30) * 0.7), 0.13)
-        overlays.append((tp, sc['narr_start'], sc['narr_start'] + sc['narr_dur']))
+        _plain = ''.join(ch for ch in (s.get('narr_text') or '') if not unicodedata.combining(ch)).replace(chr(1600), '')
+        _m = re.search('وقف[ةه] +(?:لل|ل)?تأمل', _plain)
+        if _m and _plain:
+            _t0 = sc['narr_start'] + sc['narr_dur'] * (_m.start() / len(_plain)) - 0.3
+            tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', ['وقفة للتأمل'], int(ayah_size(30) * 0.7), 0.13)
+            overlays.append((tp, max(sc['narr_start'], _t0), min(sc['narr_start'] + sc['narr_dur'], _t0 + 3.5)))
     elif s.get("type") == "intro" and title:
         p = make_png(f"{WORK}/title.png", [title], int(ayah_size(len(title)) * 0.8), 0.5)
         overlays.append((p, sc["narr_start"], sc["narr_start"] + min(5.0, sc["narr_dur"])))
