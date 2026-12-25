@@ -2,7 +2,7 @@
 """Fekra Tube renderer: runs inside GitHub Actions (ffmpeg + Pillow).
 Input: env JOB = JSON manifest from n8n. Output: out/video.mp4, out/chapters.txt, out/job_id.txt
 """
-import json, os, shutil, subprocess, sys, time, urllib.request, re, unicodedata
+import json, os, shutil, subprocess, sys, time, urllib.request, re, unicodedata, textwrap
 
 from PIL import Image, ImageDraw, ImageFont, features
 
@@ -355,12 +355,17 @@ for sc in tl:
         sz = ayah_size(len(s["ayah_text"]))
         big = make_png(f"{WORK}/ay{sc['i']:02d}_a.png", paras, sz, 0.5)
         overlays.append((big, sc["rec_start"], sc["rec_start"] + sc["rec_dur"] + GAP_REC))
-        _plain = ''.join(ch for ch in (s.get('narr_text') or '') if not unicodedata.combining(ch)).replace(chr(1600), '')
+        _orig = s.get('narr_text') or ''
+        _pairs = [(ch, i) for i, ch in enumerate(_orig) if not unicodedata.combining(ch) and ch != chr(1600)]
+        _plain = ''.join(c for c, _ in _pairs)
         _m = re.search('وقف[ةه] +(?:لل|ل)?تأمل', _plain)
         if _m and _plain:
-            _t0 = sc['narr_start'] + sc['narr_dur'] * (_m.start() / len(_plain)) - 0.3
-            tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', ['وقفة للتأمل'], int(ayah_size(30) * 0.7), 0.13)
-            overlays.append((tp, max(sc['narr_start'], _t0), min(sc['narr_start'] + sc['narr_dur'], _t0 + 3.5)))
+            _after = _orig[_pairs[_m.end() - 1][1] + 1:].lstrip(' :،')
+            if len(_after) > 8:
+                _t0 = sc['narr_start'] + sc['narr_dur'] * (_m.end() / len(_plain)) - 0.2
+                _lines = textwrap.wrap(_after, 38)
+                tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', _lines, 40 if len(_lines) <= 3 else 34, 0.82)
+                overlays.append((tp, max(sc['narr_start'], _t0), sc['narr_start'] + sc['narr_dur']))
     elif s.get("type") == "intro" and title:
         p = make_png(f"{WORK}/title.png", [title], int(ayah_size(len(title)) * 0.8), 0.5)
         overlays.append((p, sc["narr_start"], sc["narr_start"] + min(5.0, sc["narr_dur"])))
