@@ -255,6 +255,28 @@ print(f"Audio file duration: {dur(WORK + '/audio_all.wav'):.2f}s", flush=True)
 pieces = []
 pc = 0
 for sc in tl:
+    imgs = sc['s'].get('images') or []
+    if imgs:
+        Q = chr(39)
+        need_i = sc['end'] - sc['start']
+        n_i = len(imgs)
+        per_i = need_i / n_i
+        for k_i, u_i in enumerate(imgs):
+            ip = dl(u_i, WORK + '/' + str(sc['i']).zfill(2) + '_img' + str(k_i) + '.jpg')
+            L = per_i if k_i < n_i - 1 else need_i - per_i * (n_i - 1)
+            frames = max(2, int(L * FPS) + 1)
+            fade = min(0.6, L / 4)
+            step = str(round(0.18 / frames, 6))
+            if k_i % 2 == 0:
+                zexpr = 'min(zoom+' + step + ',1.18)'
+            else:
+                zexpr = 'if(eq(on,1),1.18,max(zoom-' + step + ',1.0))'
+            vf = 'scale=' + str(W * 2) + ':' + str(H * 2) + ':force_original_aspect_ratio=increase,crop=' + str(W * 2) + ':' + str(H * 2) + ',zoompan=z=' + Q + zexpr + Q + ':x=' + Q + 'iw/2-(iw/zoom/2)' + Q + ':y=' + Q + 'ih/2-(ih/zoom/2)' + Q + ':d=' + str(frames) + ':s=' + str(W) + 'x' + str(H) + ':fps=' + str(FPS) + ',format=yuv420p,fade=t=in:st=0:d=' + str(round(fade, 2)) + ',fade=t=out:st=' + str(round(L - fade, 2)) + ':d=' + str(round(fade, 2))
+            p = WORK + '/seg' + str(pc).zfill(3) + '.mp4'
+            sh(['ffmpeg', '-y', '-loglevel', 'error', '-i', ip, '-t', str(round(L, 3)), '-an', '-vf', vf, '-r', str(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', p])
+            pieces.append(p)
+            pc += 1
+        continue
     clips = sc["s"].get("clips") or []
     if not clips:
         sys.exit(f"Scene {sc['s']['id']} has no background clips.")
