@@ -143,7 +143,7 @@ def make_watermark(path, corner=0):
     bottom = corner in (2, 3)
     if os.path.exists("logo.png"):
         lg = Image.open("logo.png").convert("RGBA")
-        h = int(H * 0.11)
+        h = int(H * 0.14)
         lg = lg.resize((max(1, int(lg.width * h / lg.height)), h))
         lg.putalpha(lg.getchannel("A").point(lambda v: int(v * 0.85)))
         x = W - m - lg.width if right else m
@@ -363,8 +363,8 @@ for sc in tl:
             _after = _orig[_pairs[_m.end() - 1][1] + 1:].lstrip(' :،')
             if len(_after) > 8:
                 _t0 = sc['narr_start'] + sc['narr_dur'] * (_m.end() / len(_plain)) - 0.2
-                _lines = textwrap.wrap(_after, 38)
-                tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', _lines, 40 if len(_lines) <= 3 else 34, 0.82)
+                _lines = textwrap.wrap(_after, 46)
+                tp = make_png(WORK + '/ta' + str(sc['i']) + '.png', _lines, 36 if len(_lines) <= 3 else 30, 0.72)
                 overlays.append((tp, max(sc['narr_start'], _t0), sc['narr_start'] + sc['narr_dur']))
     elif s.get("type") == "intro" and title:
         p = make_png(f"{WORK}/title.png", [title], int(ayah_size(len(title)) * 0.8), 0.5)
@@ -375,7 +375,11 @@ for sc in tl:
         overlays.append((p, sc["narr_start"] + sc["narr_dur"] - ln, TOTAL))
 
 # the channel mark moves to a new corner every 25 seconds and stays until the end
-overlays.append((make_watermark(WORK + '/watermark0.png', 1), 0.0, TOTAL))
+_t, _k = 0.0, 0
+while _t < TOTAL:
+    overlays.append((make_watermark(WORK + '/watermark' + str(_k) + '.png', (1, 0, 2, 3)[_k % 4]), _t, min(TOTAL, _t + 30.0)))
+    _t += 30.0
+    _k += 1
 overlays.append((make_subscribe(f"{WORK}/subscribe.png"), max(0.0, TOTAL - 7.0), TOTAL))
 
 # ---------------- final mix ----------------
